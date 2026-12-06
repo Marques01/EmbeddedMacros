@@ -1,8 +1,5 @@
-
 #include <Arduino.h>
-#include <SPI.h>
-#include <Adafruit_GFX.h>
-#include <Adafruit_ILI9341.h>
+#include <TFT_eSPI.h>
 
 // Comunicação
 #include "Communication/SerialManager.h"
@@ -20,109 +17,106 @@
 // Background
 #include "Widget/background.h"
 
-// ==========================================
-// CONFIGURAÇÕES DA TELA
-// ==========================================
+// ILI9488 em SPI, usando a biblioteca TFT_eSPI.
+// A configuração do driver e dos pinos fica no User_Setup.h da TFT_eSPI.
+TFT_eSPI tft = TFT_eSPI();
 
-#define TFT_CS 15
-#define TFT_RST 4
-#define TFT_DC 2
+static constexpr int16_t SCREEN_W = 480;
+static constexpr int16_t SCREEN_H = 320;
 
-#define TFT_MOSI 23
-#define TFT_MISO 19
-#define TFT_SCLK 18
+// Mostra música e informações do sistema? (false = só o relógio, centralizado)
+static constexpr bool SHOW_EXTRA_WIDGETS = false;
 
-#define SCREEN_W 240
-#define SCREEN_H 320
+#define BUTTON_14 14
+#define BUTTON_25 25
+#define BUTTON_26 26
+#define BUTTON_27 27
+#define BUTTON_33 33
 
-// ==========================================
-// HARDWARE
-// ==========================================
+struct Button
+{
+    uint8_t pin;
+    const char *name;
+    bool lastState;
+};
 
-SPIClass spi = SPIClass(VSPI);
+Button buttons[] = {
+    {BUTTON_14, "B14", HIGH},
+    {BUTTON_25, "B25", HIGH},
+    {BUTTON_26, "B26", HIGH},
+    {BUTTON_27, "B27", HIGH},
+    {BUTTON_33, "B33", HIGH},
+};
 
-Adafruit_ILI9341 tft =
-    Adafruit_ILI9341(&spi, TFT_DC, TFT_CS, TFT_RST);
+constexpr size_t BUTTON_COUNT = sizeof(buttons) / sizeof(buttons[0]);
 
-// ==========================================
-// SERVICES
-// ==========================================
-
+// Serviços
 MusicServices musicServices;
 ClockServices clockServices;
 SystemOSInformationServices systemServices;
 
-// ==========================================
-// WIDGETS
-// ==========================================
-
+// Widgets
 ClockWidget clockWidget(tft, clockServices);
 MusicWidget musicWidget(tft, musicServices);
 SystemWidget systemWidget(tft, systemServices);
 
-// ==========================================
-// COMUNICAÇÃO
-// ==========================================
+// Comunicação serial
+SerialManager serialManager(Serial, musicServices, clockServices, systemServices);
 
-SerialManager serialManager(
-    Serial,
-    musicServices,
-    clockServices,
-    systemServices);
-
-// ==========================================
-// INICIALIZAÇÃO DA TELA
-// ==========================================
+// O background.h agora já é 480x320 RGB565 (BACKGROUND_WIDTH x BACKGROUND_HEIGHT),
+// então basta enviar a imagem direto, sem duplicar pixels nem usar stride de 240.
+void drawBackground()
+{
+    tft.pushImage(0, 0, BACKGROUND_WIDTH, BACKGROUND_HEIGHT, background);
+}
 
 void initializeDisplay()
 {
-    spi.begin(
-        TFT_SCLK,
-        TFT_MISO,
-        TFT_MOSI,
-        TFT_CS);
-
-    tft.begin(10000000);
-    tft.setRotation(0);
-
-    tft.fillScreen(ILI9341_BLACK);
-
-    tft.drawRGBBitmap(
-        0,
-        0,
-        space_background_240x320,
-        SCREEN_W,
-        SCREEN_H);
+    tft.init();
+    tft.setRotation(3);     // Paisagem: 480x320
+    tft.setSwapBytes(true); // OBRIGATÓRIO p/ pushImage com arrays RGB565 no ESP32 (little-endian)
+    tft.fillScreen(TFT_BLACK);
+    drawBackground();
 }
-
-// ==========================================
-// SETUP
-// ==========================================
 
 void setup()
 {
-    Serial.begin(115200);
 
+    for (size_t i = 0; i < BUTTON_COUNT; ++i)
+    {
+
+        pinMode(buttons[i].pin, INPUT_PULLUP);
+    }
+
+    Serial.begin(115200);
     initializeDisplay();
 }
-
-// ==========================================
-// LOOP
-// ==========================================
 
 void loop()
 {
     serialManager.update();
-
     clockServices.update();
 
     clockWidget.draw();
 
-    // Verifica alterações recebidas da comunicação serial.
-    musicWidget.draw();
+    if (SHOW_EXTRA_WIDGETS)
+    {
+        musicWidget.draw();
+        musicWidget.update();
+        systemWidget.update();
+    }
 
-    // Controla a animação do equalizador.
-    musicWidget.update();
-
-    systemWidget.update();
+    // Diagnóstico dos botões
+    for (size_t i = 0; i < BUTTON_COUNT; ++i)
+    {
+        const bool state = digitalRead(buttons[i].pin);
+        if (state != buttons[i].lastState)
+        {
+            Serial.print("Button ");
+            Serial.print(buttons[i].name);
+            Serial.print(": ");
+            Serial.println(state == LOW ? "ON" : "OFF");
+            buttons[i].lastState = state;
+        }
+    }
 }

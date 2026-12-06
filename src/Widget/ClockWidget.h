@@ -1,26 +1,17 @@
-
 #pragma once
 
-#include <Adafruit_GFX.h>
-#include <Adafruit_ILI9341.h>
-
+#include <TFT_eSPI.h>
 #include "../Services/ClockServices.h"
 
 class ClockWidget
 {
 private:
-    Adafruit_ILI9341& tft;
+    TFT_eSPI& tft;
     ClockServices& clockServices;
-
     char lastTime[9] = "";
-
     void drawCharacter(uint8_t position, char character);
 
 public:
-    ClockWidget(
-        Adafruit_ILI9341& display,
-        ClockServices& clock
-    );
-
+    ClockWidget(TFT_eSPI& display, ClockServices& clock);
     void draw();
 };

@@ -1,233 +1,81 @@
-
 #include "SystemWidget.h"
+#include "BackgroundHelper.h"
 #include <cstdio>
 
-#define SCREEN_W 240
-#define SCREEN_H 320
+static constexpr uint16_t COLOR_BLUE = 0x5DDF;
+static constexpr uint16_t COLOR_PURPLE = 0xB01F;
+static constexpr uint16_t COLOR_GREEN = TFT_GREEN;
+static constexpr uint16_t COLOR_TRACK = 0x3186;
 
-// Cores RGB565
-#define GRAY 0x8410
-#define BLUE 0x5DDF
-#define PURPLE 0xB01F
-#define GREEN 0x07E0
-#define DARKGRAY 0x3186
+SystemWidget::SystemWidget(TFT_eSPI& display, SystemOSInformationServices& system)
+    : tft(display), systemServices(system) {}
 
-SystemWidget::SystemWidget(
-    Adafruit_ILI9341 &display,
-    SystemOSInformationServices &system)
-    : tft(display),
-      systemServices(system)
+void SystemWidget::drawMetric(const char* label, int16_t x, uint8_t usage,
+                              int16_t temperature, bool showTemperature,
+                              int& lastValue, int& lastTemp, int& lastBar,
+                              uint16_t color)
 {
-}
-
-// ==========================================
-// RESTAURA BACKGROUND
-// ==========================================
-
-void SystemWidget::restoreBackgroundRect(
-    int16_t x,
-    int16_t y,
-    int16_t w,
-    int16_t h)
-{
-    if (x < 0)
-    {
-        w += x;
-        x = 0;
-    }
-
-    if (y < 0)
-    {
-        h += y;
-        y = 0;
-    }
-
-    if (x + w > SCREEN_W)
-        w = SCREEN_W - x;
-
-    if (y + h > SCREEN_H)
-        h = SCREEN_H - y;
-
-    if (w <= 0 || h <= 0)
-        return;
-
-    for (int16_t row = 0; row < h; row++)
-    {
-        tft.drawRGBBitmap(
-            x,
-            y + row,
-            space_background_240x320 +
-                ((y + row) * SCREEN_W) + x,
-            w,
-            1);
-    }
-}
-
-// ==========================================
-// DESENHA MÉTRICA
-// ==========================================
-
-void SystemWidget::drawMetric(
-    const char *label,
-    int16_t y,
-    uint8_t usage,
-    int16_t temperature,
-    bool showTemperature,
-    int &lastValue,
-    int &lastTemp,
-    int &lastBar,
-    uint16_t color)
-{
-    bool firstDraw = lastValue < 0;
-
-    bool valueChanged =
-        usage != lastValue ||
+    const bool firstDraw = lastValue < 0;
+    const bool valueChanged = usage != lastValue ||
         (showTemperature && temperature != lastTemp);
-
-    // ======================================
-    // TEXTO
-    // ======================================
 
     if (firstDraw)
     {
-        tft.setTextSize(1);
-        tft.setTextColor(GRAY);
-        tft.setCursor(16, y + 1);
+        tft.setTextSize(2);
+        tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+        tft.setCursor(x, 214);
         tft.print(label);
     }
 
     if (valueChanged)
     {
-        restoreBackgroundRect(170, y, 64, 10);
-
-        char valueText[20];
-
+        restoreBackground(tft, x, 239, 104, 22);
+        char valueText[24];
         if (showTemperature)
-        {
-            snprintf(
-                valueText,
-                sizeof(valueText),
-                "%u%%  %dC",
-                static_cast<unsigned int>(usage),
-                static_cast<int>(temperature));
-        }
+            snprintf(valueText, sizeof(valueText), "%u%%  %dC",
+                     static_cast<unsigned int>(usage), static_cast<int>(temperature));
         else
-        {
-            snprintf(
-                valueText,
-                sizeof(valueText),
-                "%u%%",
-                static_cast<unsigned int>(usage));
-        }
+            snprintf(valueText, sizeof(valueText), "%u%%",
+                     static_cast<unsigned int>(usage));
 
-        tft.setTextSize(1);
-        tft.setTextColor(color);
-        tft.setCursor(175, y + 1);
+        tft.setTextSize(2);
+        tft.setTextColor(color, TFT_BLACK);
+        tft.setCursor(x, 239);
         tft.print(valueText);
-
         lastValue = usage;
-
-        if (showTemperature)
-            lastTemp = temperature;
+        if (showTemperature) lastTemp = temperature;
     }
 
-    // ======================================
-    // BARRA DE PROGRESSO
-    // ======================================
-
-    int barWidth = (usage * 208) / 100;
-
-    if (barWidth == lastBar)
-        return;
+    const int barWidth = (static_cast<int>(usage) * 104) / 100;
+    if (barWidth == lastBar) return;
 
     if (lastBar < 0)
     {
-        tft.fillRect(
-            16,
-            y + 13,
-            208,
-            4,
-            DARKGRAY);
-
+        tft.fillRoundRect(x, 273, 104, 9, 4, COLOR_TRACK);
         if (barWidth > 0)
-        {
-            tft.fillRect(
-                16,
-                y + 13,
-                barWidth,
-                4,
-                color);
-        }
+            tft.fillRoundRect(x, 273, barWidth, 9, 4, color);
     }
     else if (barWidth > lastBar)
-    {
-        tft.fillRect(
-            16 + lastBar,
-            y + 13,
-            barWidth - lastBar,
-            4,
-            color);
-    }
+        tft.fillRect(x + lastBar, 273, barWidth - lastBar, 9, color);
     else
-    {
-        tft.fillRect(
-            16 + barWidth,
-            y + 13,
-            lastBar - barWidth,
-            4,
-            DARKGRAY);
-    }
+        tft.fillRect(x + barWidth, 273, lastBar - barWidth, 9, COLOR_TRACK);
 
     lastBar = barWidth;
 }
 
-// ==========================================
-// ATUALIZA INDICADORES
-// ==========================================
-
 void SystemWidget::update()
 {
-    drawMetric(
-        "CPU",
-        226,
-        systemServices.getCPUUsage(),
-        systemServices.getCPUTemperature(),
-        true,
-        lastCPU,
-        lastCPUTemperature,
-        lastCPUBar,
-        BLUE);
+    drawMetric("CPU", 16, systemServices.getCPUUsage(),
+               systemServices.getCPUTemperature(), true,
+               lastCPU, lastCPUTemperature, lastCPUBar, COLOR_BLUE);
 
-    drawMetric(
-        "RAM",
-        245,
-        systemServices.getRAMUsage(),
-        0,
-        false,
-        lastRAM,
-        lastRAM,
-        lastRAMBar,
-        PURPLE);
+    drawMetric("RAM", 136, systemServices.getRAMUsage(), 0, false,
+               lastRAM, lastRAM, lastRAMBar, COLOR_PURPLE);
 
-    drawMetric(
-        "GPU",
-        264,
-        systemServices.getGPUUsage(),
-        systemServices.getGPUTemperature(),
-        true,
-        lastGPU,
-        lastGPUTemperature,
-        lastGPUBar,
-        GREEN);
+    drawMetric("GPU", 256, systemServices.getGPUUsage(),
+               systemServices.getGPUTemperature(), true,
+               lastGPU, lastGPUTemperature, lastGPUBar, COLOR_GREEN);
 
-    drawMetric(
-        "DISK",
-        283,
-        systemServices.getDiskActivity(),
-        0,
-        false,
-        lastDisk,
-        lastDisk,
-        lastDiskBar,
-        BLUE);
+    drawMetric("DISK", 376, systemServices.getDiskActivity(), 0, false,
+               lastDisk, lastDisk, lastDiskBar, COLOR_BLUE);
 }

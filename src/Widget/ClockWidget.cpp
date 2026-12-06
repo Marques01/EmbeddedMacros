@@ -1,67 +1,47 @@
-
 #include "ClockWidget.h"
-#include "background.h"
+#include "BackgroundHelper.h"
 
-#include <cstring>
+// Tamanho do texto (fonte 1 escalada). Cada caractere ocupa 6*SIZE x 8*SIZE pixels.
+// Para um relógio menor/maior, mude só este valor (5 = menor, 8 = bem grande).
+static constexpr uint8_t  CLOCK_TEXT_SIZE = 7;
 
-#define SCREEN_W 240
+static constexpr int16_t  CHAR_WIDTH   = 6 * CLOCK_TEXT_SIZE;
+static constexpr int16_t  CHAR_HEIGHT  = 8 * CLOCK_TEXT_SIZE;
+static constexpr uint8_t  CLOCK_CHARS  = 8;  // "HH:MM:SS"
 
-#define CLOCK_X 35
-#define CLOCK_Y 15
+// Centralizado na tela 480x320
+static constexpr int16_t CLOCK_X = (BACKGROUND_WIDTH  - (CLOCK_CHARS * CHAR_WIDTH)) / 2;
+static constexpr int16_t CLOCK_Y = (BACKGROUND_HEIGHT - CHAR_HEIGHT) / 2;
 
-#define CHAR_WIDTH 18
-#define CHAR_HEIGHT 24
+ClockWidget::ClockWidget(TFT_eSPI& display, ClockServices& clock)
+    : tft(display), clockServices(clock) {}
 
-ClockWidget::ClockWidget(
-    Adafruit_ILI9341& display,
-    ClockServices& clock
-)
-    : tft(display),
-      clockServices(clock)
+void ClockWidget::drawCharacter(uint8_t position, char character)
 {
-}
+    const int16_t x = CLOCK_X + (position * CHAR_WIDTH);
 
-void ClockWidget::drawCharacter(
-    uint8_t position,
-    char character
-)
-{
-    int16_t x = CLOCK_X + (position * CHAR_WIDTH);
+    // Apaga o caractere anterior redesenhando o pedaço do fundo
+    restoreBackground(tft, x, CLOCK_Y, CHAR_WIDTH, CHAR_HEIGHT);
 
-    // Restaura somente o fundo atrás do caractere.
-    for (int row = 0; row < CHAR_HEIGHT; row++)
-    {
-        tft.drawRGBBitmap(
-            x,
-            CLOCK_Y + row,
-            space_background_240x320 +
-                ((CLOCK_Y + row) * SCREEN_W) + x,
-            CHAR_WIDTH,
-            1
-        );
-    }
-
-    tft.setTextSize(3);
-    tft.setTextColor(ILI9341_WHITE);
+    // Sem cor de fundo no setTextColor => texto transparente (sem caixa preta)
+    tft.setTextSize(CLOCK_TEXT_SIZE);
+    tft.setTextColor(TFT_WHITE);
     tft.setCursor(x, CLOCK_Y);
-
     tft.print(character);
 }
 
 void ClockWidget::draw()
 {
-    const char* currentTime =
-        clockServices.getCurrentTimeBuffer();
+    const char* currentTime = clockServices.getCurrentTimeBuffer();
+    if (!currentTime) return;
 
-    for (uint8_t i = 0; i < 8; i++)
+    for (uint8_t i = 0; i < CLOCK_CHARS; ++i)
     {
         if (currentTime[i] != lastTime[i])
         {
             drawCharacter(i, currentTime[i]);
-
             lastTime[i] = currentTime[i];
         }
     }
-
-    lastTime[8] = '\0';
+    lastTime[CLOCK_CHARS] = '\0';
 }
